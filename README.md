@@ -128,6 +128,11 @@ const buf = toTorrentFile({
 console.log(buf)
 ```
 
+`parseTorrent` returns a flat, deduplicated `announce` array. When you pass the
+parsed object or a shallow copy to `toTorrentFile`, it preserves the original
+tracker tiers as long as the URLs and their order are unchanged. Editing the
+list puts each tracker in its own tier.
+
 ### remote torrents
 
 To support remote torrent identifiers (i.e. http/https links to .torrent files, or

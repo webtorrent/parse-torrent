@@ -8,6 +8,8 @@ import path from 'path'
 import { hash, arr2hex, text2arr, arr2text } from 'uint8-util'
 import queueMicrotask from 'queue-microtask'
 
+const trackerTiers = Symbol('announce-list')
+
 /**
  * Parse a torrent identifier (magnet uri, .torrent file, info hash)
  * @param  {string|ArrayBufferView|Object} torrentId
@@ -153,11 +155,13 @@ async function decodeTorrentFile (torrent) {
 
   // announce and announce-list will be missing if metadata fetched via ut_metadata
   if (Array.isArray(torrent['announce-list']) && torrent['announce-list'].length > 0) {
-    torrent['announce-list'].forEach(urls => {
-      urls.forEach(url => {
-        result.announce.push(arr2text(url))
-      })
-    })
+    const tiers = torrent['announce-list'].map(urls => urls.map(url => arr2text(url)))
+    result.announce = Array.from(new Set(tiers.flat()))
+
+    // Keep BEP 12 grouping when the flat list alone cannot reconstruct it.
+    if (tiers.length !== result.announce.length || tiers.some(tier => tier.length !== 1)) {
+      result[trackerTiers] = { tiers, announce: result.announce.slice() }
+    }
   } else if (torrent.announce) {
     result.announce.push(arr2text(torrent.announce))
   }
@@ -170,9 +174,6 @@ async function decodeTorrentFile (torrent) {
       : []
   }
   result.urlList = (torrent['url-list'] || []).map(url => arr2text(url))
-
-  // remove duplicates by converting to Set and back
-  result.announce = Array.from(new Set(result.announce))
   result.urlList = Array.from(new Set(result.urlList))
 
   let sum = 0
@@ -209,11 +210,13 @@ function encodeTorrentFile (parsed) {
     info: parsed.info
   }
 
-  torrent['announce-list'] = (parsed.announce || []).map(url => {
-    if (!torrent.announce) torrent.announce = url
-    url = text2arr(url)
-    return [url]
-  })
+  const announce = parsed.announce || []
+  const original = parsed[trackerTiers]
+  if (announce.length) torrent.announce = announce.find(Boolean) || announce[0]
+
+  const unchanged = original && original.announce.length === announce.length &&
+    original.announce.every((url, i) => url === announce[i])
+  torrent['announce-list'] = unchanged ? original.tiers : announce.map(url => [text2arr(url)])
 
   torrent['url-list'] = parsed.urlList || []
 
